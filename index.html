@@ -76,6 +76,7 @@ body.eve #cv3{background:linear-gradient(#33364d,#5a5469)}
 .stepper .n small{font-size:14px}
 input[type=number],input[type=text]{width:100%;min-height:42px;border:1px solid var(--line);background:#fff;padding:4px 12px;border-radius:12px;outline:none}
 input[type=number]:focus,input[type=text]:focus{border-color:var(--oak-d)}
+select{width:100%;min-height:42px;border:1px solid var(--line);background:#fff;padding:4px 10px;border-radius:12px;outline:none}
 input[type=range]{width:100%;accent-color:#7d6f60;height:30px}
 .field{display:flex;flex-direction:column;gap:3px;flex:1}.field span{font-size:11.5px;color:var(--mute)}
 .msg{border-radius:14px;background:var(--blue-soft);padding:9px 13px;font-size:13px;margin-top:8px;color:#4b5a63}
@@ -363,7 +364,48 @@ const NEEDS={store:'수납',work:'작업·공부',rest:'쉬는 자리',guest:'�
 const MOODS={cozy:'아늑한',minimal:'깔끔한',focus:'집중하는',cafe:'카페 같은',nature:'자연스러운'};
 let _uid=1;
 function makeFurn(cid,x,y,rot){ const c=CATBY[cid]; return {id:'f'+(_uid++),cid,n:c.n,c:c.c,w:c.w,d:c.d,h:c.h,f:c.f,g:c.g,flat:!!c.flat,prop:!!c.prop,vi:c.vi||0,x:x||0,y:y||0,rot:rot?1:0}; }
-function makeCustom(n,w,d,h){ return {id:'f'+(_uid++),cid:'custom',n:n||'내 가구',c:'기타',w,d,h:h||75,f:40,g:'custom'+_uid,flat:false,x:0,y:0,rot:0}; }
+/* 이름·모양·종류를 보고 비슷한 가구 모양을 정해요 (규칙 기반, 서버·AI 없음) */
+const LOOKS=[
+ ['piano',/피아노|신디|신시사이저|오르간|건반|piano/i],
+ ['bed',/침대|매트리스|베드|해먹|요람|bed/i],
+ ['bean',/빈백|바닥\s*소파|좌식|푸프|pouf/i],
+ ['sofa',/소파|쇼파|카우치|벤치|리클라이너|안락|sofa|couch|bench/i],
+ ['chair',/의자|체어|스툴|흔들|chair|stool/i],
+ ['side',/협탁|사이드\s*테이블|침대\s*옆/],
+ ['dresser',/화장대|경대/],
+ ['desk',/책상|데스크|작업대|공부상|desk/i],
+ ['table',/식탁|테이블|탁자|밥상|좌탁|커피\s*테이블|아일랜드|바\s*테이블|회의|table/i],
+ ['wardrobe',/옷장|장롱|행거|붙박이|드레스룸|옷걸이|신발장|wardrobe/i],
+ ['drawer',/서랍|수납장|장식장|캐비닛|수납함|사물함|장난감|상자|함$|drawer|cabinet/i],
+ ['shelf',/책장|선반|진열|서가|책꽂이|쇼케이스|랙|shelf|rack/i],
+ ['cart',/카트|트롤리|웨건/],
+ ['tv',/tv|티비|텔레비전|모니터|컴퓨터|게임기|프로젝터/i],
+ ['fridge',/냉장|냉동|에어컨|공기청정|정수기|와인셀러|가습|fridge/i],
+ ['washer',/세탁|건조기|워시|식기세척|전자레인지|오븐|인덕션|가스레인지|washer/i],
+ ['plant',/화분|식물|나무|트리|꽃|선인장|정원|플랜트|plant/i],
+ ['lamp',/조명|스탠드|램프|전등|무드등|lamp|light/i],
+ ['mirror',/거울|mirror/i],
+ ['mat',/요가|운동\s*매트|트램폴린|런닝|러닝|체조|매트|mat$/i],
+ ['rug',/러그|카펫|양탄자|깔개|rug|carpet/i]
+];
+const ROUNDRE=/원형|둥근|둥글|동그란|동그라미|라운드|원탁|원통|타원|올벌|오벌|round|circle|oval/i;
+const ROUNDONLY=/드럼|쓰레기통|휴지통|양동이|바구니|항아리|화로|모닥불|분수|기둥/;
+const ROUNDOK=['table','desk','side','dresser','chair','sofa','rug','drawer','cart',null];
+const LOOKH={piano:120,bed:45,bean:60,sofa:80,chair:85,side:50,dresser:75,desk:73,table:73,wardrobe:180,drawer:85,shelf:180,cart:80,tv:50,fridge:150,washer:85,plant:90,lamp:150,mirror:160,mat:2,rug:1.5};
+const LOOKD={piano:[150,60],bed:[150,200],bean:[80,80],sofa:[180,85],chair:[45,45],side:[40,40],dresser:[80,40],desk:[120,60],table:[100,70],wardrobe:[100,55],drawer:[80,40],shelf:[80,30],cart:[45,35],tv:[150,40],fridge:[60,65],washer:[60,60],plant:[40,40],lamp:[30,30],mirror:[40,15],mat:[70,180],rug:[200,140]};
+const KINDS=[['table','탁자·테이블'],['desk','책상'],['chair','의자·스툴'],['sofa','소파'],['bed','침대'],['drawer','서랍·수납장'],['wardrobe','옷장·큰 장'],['shelf','책장·선반'],['tv','TV·모니터'],['fridge','냉장고·큰 가전'],['washer','세탁기·작은 가전'],['plant','화분·식물'],['lamp','조명·스탠드'],['mirror','거울'],['rug','러그·카펫'],['mat','매트'],['piano','피아노·건반'],['box','그냥 상자']];
+function lookOf(n){ n=String(n||''); for(const [g,re] of LOOKS) if(re.test(n)) return g; return null; }
+function resolveLook(n,kind,shape){
+  n=String(n||''); const g=kind?(kind==='box'?null:kind):lookOf(n);
+  let round=shape==='round'?true:shape==='square'?false:(ROUNDRE.test(n)||(!g&&ROUNDONLY.test(n)));
+  if(!ROUNDOK.includes(g)) round=false;
+  return {g,round};
+}
+function makeCustom(n,w,d,h,lk){
+  lk=lk||resolveLook(n,'',''); const g0=lk.g, flat=(g0==='mat'||g0==='rug'), id='f'+(_uid++);
+  return {id,cid:'custom',n:n||'내 가구',c:'기타',w,d,h:(h>0?h:(LOOKH[g0]||(lk.round?60:75))),f:40,g:g0||('custom'+_uid),look:g0||'',round:!!lk.round,flat,x:0,y:0,rot:0};
+}
+
 function cellsOf(f,cell,rot){ const r=rot===undefined?f.rot:rot; return {w:Math.max(1,Math.ceil((r?f.d:f.w)/cell)),h:Math.max(1,Math.ceil((r?f.w:f.d)/cell))}; }
 
 /* ---- 구역·벽·문 모델 ---- */
@@ -884,7 +926,7 @@ function rgb2hex(r,g,b){return '#'+[r,g,b].map(v=>Math.max(0,Math.min(255,Math.r
 function shade(h,f){const [r,g,b]=hex2rgb(h);return rgb2hex(r*f,g*f,b*f)}
 function lum(h){const [r,g,b]=hex2rgb(h);return (0.299*r+0.587*g+0.114*b)/255}
 let FCOL={};
-const fcol=f=>{ const v=variantOf(f); if(v&&v.c) return v.c; return FCOL[f.g]||'#cdb99a'; };
+const fcol=f=>{ const v=variantOf(f); if(v&&v.c) return v.c; return FCOL[f.g]||(f.g==='piano'?'#3b3a3f':'#cdb99a'); };
 
 let S={opt:{py:6,wcm:0,dcm:0,preset:1,rooms:2,baths:1,balcony:false,room1Share:0.5,roomRatio:0.5,lkShare:0.58},L:null,E:null,F:[],routines:[],er:0,stage:1,tool:{k:'none'},zsel:1,style:'cozy',tod:'day',showHeat:false,WD:[],selW:null,mdone:[],lastScore:0,sel:null,drag:null,msg:null,prefs:{needs:[],mood:'cozy'},M:null,adv:null,hl:null,catTab:'추천',custom:{n:'',w:'',d:'',h:''},undo:[],filter:-1,cpx:14,ml:30,mt:26,view:'both',v3:{yaw:-32,pitch:52,zoom:1,low:true},fin:{floor:'oat',wall:'cream'},showAll:false,c3w:340,c3h:280,dpr:1};
 let painting=false,lastSig2='',lastSig3='';
@@ -1102,7 +1144,7 @@ function drawThumbs(){
 
 /* ===== 스타일 2종 (아늑한 / 깔끔한) ===== */
 const sty=()=>STY[S.style||'cozy'];
-const isRound=f=>f.cid==='rug3'||f.cid==='rug4';
+const isRound=f=>f.cid==='rug3'||f.cid==='rug4'||!!f.round;
 
 const GROUP_OF={room:'rooms',living:'rooms',hall:'rooms',kitchen:'kitchen',bath:'bath',entry:'entry',balcony:'balcony'};
 const palFor=z=>{ const P=PUR[themeOf(z)]; return STYPAL[S.style||'cozy'][GROUP_OF[P.type]||'rooms']; };
@@ -1228,8 +1270,10 @@ function panel2(){
       <div class="chips">${pur}</div>${P.tips.map(t=>`<div class="tipline">${esc(t)}</div>`).join('')}</details></div>
   <div class="card"><h2>꾸밀 것 고르기</h2><div class="chips scrollx">${cats}</div><div class="grid">${items}</div>${wchips}
     <details><summary>목록에 없는 가구를 직접 만들래요</summary>
+      <div class="tipline">이름에 <b>원형 테이블·피아노·침대·옷장</b>처럼 쓰면 비슷한 모양으로 그려져요. 이름으로 못 찾으면 아래에서 <b>모양</b>과 <b>비슷한 것</b>을 직접 고르세요. 크기를 비워 두면 알맞은 크기로 넣어요.</div>
       <div class="row"><div class="field" style="flex:2"><span>이름</span><input id="cn" type="text" placeholder="예) 피아노" value="${esc(S.custom.n)}"></div></div>
-      <div class="row" style="margin-top:6px"><div class="field"><span>가로 (cm)</span><input id="cw" type="number" inputmode="numeric" placeholder="120" value="${esc(S.custom.w)}"></div><div class="field"><span>세로 (cm)</span><input id="cd" type="number" inputmode="numeric" placeholder="60" value="${esc(S.custom.d)}"></div><div class="field"><span>높이 (cm)</span><input id="ch" type="number" inputmode="numeric" placeholder="75" value="${esc(S.custom.h)}"></div></div>
+      <div class="row" style="margin-top:6px"><div class="field"><span>가로 (cm)</span><input id="cw" type="number" inputmode="numeric" placeholder="비우면 자동" value="${esc(S.custom.w)}"></div><div class="field"><span>세로 (cm)</span><input id="cd" type="number" inputmode="numeric" placeholder="비우면 자동" value="${esc(S.custom.d)}"></div><div class="field"><span>높이 (cm)</span><input id="ch" type="number" inputmode="numeric" placeholder="비우면 자동" value="${esc(S.custom.h)}"></div></div>
+      <div class="row" style="margin-top:6px"><div class="field"><span>모양</span><select id="cs"><option value="">자동(이름으로)</option><option value="square"${S.custom.s==='square'?' selected':''}>네모</option><option value="round"${S.custom.s==='round'?' selected':''}>동그라미·타원</option></select></div><div class="field"><span>비슷한 것</span><select id="ck"><option value="">자동(이름으로)</option>${KINDS.map(q=>`<option value="${q[0]}"${S.custom.k===q[0]?' selected':''}>${q[1]}</option>`).join('')}</select></div></div>
       <button class="btn ghost sm" style="margin-top:6px" onclick="addCustom()">내 가구 놓기</button></details></div>
   <div class="card"><div class="row"><button class="btn ghost sm" onclick="placeSeed()">자동으로 꾸며줘</button><button class="btn ghost sm" onclick="clearAll()">모두 치우기</button></div>
     <button class="btn" style="margin-top:10px" onclick="goStage(4)">조언 받기 →</button></div>`;
@@ -1314,10 +1358,15 @@ function setMood(m){ S.prefs.mood=m; refresh(true); persist(); renderPanel(); }
 
 /* ---- 가구·루틴 편집 ---- */
 function addCustom(){
-  const n=$('cn').value.trim(),w=parseFloat($('cw').value),d=parseFloat($('cd').value),h=parseFloat($('ch').value)||75; S.custom={n,w:$('cw').value,d:$('cd').value,h:$('ch').value};
+  const n=$('cn').value.trim(),kind=$('ck').value||'',shape=$('cs').value||'';
+  let w=parseFloat($('cw').value),d=parseFloat($('cd').value),h=parseFloat($('ch').value);
+  S.custom={n,w:$('cw').value,d:$('cd').value,h:$('ch').value,k:kind,s:shape};
+  const lk=resolveLook(n,kind,shape);
+  if(lk.round){ if(w>0&&!(d>0)) d=w; else if(d>0&&!(w>0)) w=d; }
+  if(!(w>0)&&!(d>0)){ const df=LOOKD[lk.g]||(lk.round?[60,60]:null); if(df){ w=df[0]; d=lk.round?df[0]:df[1]; } }
   if(!(w>=10&&w<=400&&d>=10&&d<=400)){ setMsg('bad','가로와 세로를 10~400cm 사이로 입력해 주세요.'); return; }
-  const f=makeCustom(n||'내 가구',w,d,h); if(!autoPlace(S.L,S.E,S.F,f,0)){ setMsg('bad','들어갈 자리가 없어요.'); return; }
-  S.F.push(f); S.sel=f.id; S.custom={n:'',w:'',d:'',h:''}; setMsg('ok',`${eul(f.n)} 놓았어요.`); persist(); renderToolbar(); renderPanel();
+  const f=makeCustom(n||'내 가구',w,d,h,lk); if(!autoPlace(S.L,S.E,S.F,f,0)){ setMsg('bad','들어갈 자리가 없어요.'); return; }
+  S.F.push(f); S.sel=f.id; S.custom={n:'',w:'',d:'',h:'',k:'',s:''}; setMsg('ok',`${eul(f.n)} 놓았어요.`); persist(); renderToolbar(); renderPanel();
 }
 function rotateSel(){ const f=S.F.find(x=>x.id===S.sel); if(!f) return; const r=f.rot?0:1; if(validPos(S.L,S.E,S.F,f,f.x,f.y,r)){ f.rot=r; persist(); setMsg('ok','돌렸어요.'); } else setMsg('bad','그 자리에서는 돌릴 수 없어요.'); }
 function delSel(){ S.F=S.F.filter(f=>f.id!==S.sel); S.sel=null; persist(); renderToolbar(); renderPanel(); setMsg('ok','치웠어요.'); }
@@ -1389,6 +1438,8 @@ function drawFurn2(ctx,f,x,y,w,h,c,o){
   else if(f.cid==='stool'){ ctx.strokeStyle=shade(col,0.75); ctx.lineWidth=1.2; ctx.beginPath(); ctx.arc(x+w/2,y+h/2,Math.min(w,h)*0.3,0,6.283); ctx.stroke(); }
   else if(f.cid==='modsofa'||f.cid==='modsofa2'){ ctx.strokeStyle=shade(col,0.7); ctx.lineWidth=1.2; const nseg=f.cid==='modsofa'?3:1; ctx.beginPath(); for(let k=1;k<nseg;k++){ if(w>=h){ ctx.moveTo(x+w*k/nseg,y+h*0.32); ctx.lineTo(x+w*k/nseg,y+h-3); } else { ctx.moveTo(x+w*0.32,y+h*k/nseg); ctx.lineTo(x+w-3,y+h*k/nseg); } } ctx.stroke(); ctx.fillStyle=shade(col,0.88); if(w>=h) ctx.fillRect(x+1,y+1,w-2,h*0.3); else ctx.fillRect(x+1,y+1,w*0.3,h-2); }
   else if(g==='sofa'){ const bk=Math.min(h*0.3,c*1.1); ctx.fillStyle=shade(col,0.9); ctx.fillRect(x+1,y+1,w-2,bk); }
+  else if(g==='piano'){ let bs=0; try{ bs=backSide(f); }catch(e){} drawPiano2(ctx,x,y,w,h,c,bs,col); }
+  else if(String(g).indexOf('custom')===0){ ctx.strokeStyle=shade(col,0.8); ctx.lineWidth=1; rrPath(ctx,x+3,y+3,w-6,h-6,Math.max(2,rad-2)); ctx.stroke(); ctx.strokeStyle=shade(col,0.7); ctx.beginPath(); if(f.round){ ctx.arc(x+w/2,y+h/2,Math.min(w,h)*0.26,0,6.283); } else if(w>=h){ ctx.moveTo(x+w/2,y+4); ctx.lineTo(x+w/2,y+h-4); } else { ctx.moveTo(x+4,y+h/2); ctx.lineTo(x+w-4,y+h/2); } ctx.stroke(); }
   else if(g==='plant'){ ctx.fillStyle='#8ea583'; const r=Math.min(w,h)*0.27; [[0.35,0.4],[0.65,0.42],[0.5,0.66]].forEach(q=>{ ctx.beginPath(); ctx.arc(x+w*q[0],y+h*q[1],r,0,6.283); ctx.fill(); }); }
   else if(g==='lamp'){ ctx.fillStyle='#fff3c9'; ctx.beginPath(); ctx.arc(x+w/2,y+h/2,Math.min(w,h)*0.3,0,6.283); ctx.fill(); }
   else if(f.cid==='rack'){ ctx.fillStyle='#efeeea'; ctx.fillRect(x,y,w,h); const long=w>=h,len=long?w:h,n=Math.max(4,Math.round(len/(c*0.42))),cs=['#2f3a4f','#8a8f96','#5a4a42','#c9c3b5','#3f5a48','#b5483f','#9fb0c4','#e3ddd0']; for(let k=0;k<n;k++){ ctx.fillStyle=cs[(k*3)%cs.length]; if(long) ctx.fillRect(x+3+k*(len-6)/n,y+h*0.18,(len-6)/n*0.78,h*0.64); else ctx.fillRect(x+w*0.18,y+3+k*(len-6)/n,w*0.64,(len-6)/n*0.78); } ctx.strokeStyle='#222'; ctx.lineWidth=2; ctx.beginPath(); if(long){ ctx.moveTo(x,y+h/2); ctx.lineTo(x+w,y+h/2); } else { ctx.moveTo(x+w/2,y); ctx.lineTo(x+w/2,y+h); } ctx.stroke(); }
@@ -1415,7 +1466,23 @@ function drawFurn2(ctx,f,x,y,w,h,c,o){
   if(o.nolabel||g==='plant'||g==='lamp'||g==='rug') return;
   const fs=Math.max(8,Math.min(12,c*0.55)); ctx.fillStyle=lum(col)<0.5?'#fff8e8':'#4f4439'; ctx.font=`${fs}px ${FONT}`; ctx.textAlign='center'; ctx.textBaseline='middle';
   let t=f.n; const pw=w-3; if(ctx.measureText(t).width>pw){ t=t.replace(/\(.*\)/,''); } if(ctx.measureText(t).width>pw){ if(h>w*1.6&&h>fs*t.length){ const chs=[...t].slice(0,Math.floor(h/fs)); chs.forEach((ch,k)=>ctx.fillText(ch,x+w/2,y+h/2+(k-(chs.length-1)/2)*fs)); t=null; } else { while(t.length>1&&ctx.measureText(t).width>pw) t=t.slice(0,-1); } }
-  if(t) ctx.fillText(t,x+w/2,y+h/2);
+  if(t){ let lx=x+w/2,ly=y+h/2; if(g==='piano'){ let bs=0; try{ bs=backSide(f); }catch(e){} const sh=((bs===0||bs===2)?h:w)*0.22; if(bs===0) ly-=sh; else if(bs===2) ly+=sh; else if(bs===3) lx-=sh; else lx+=sh; } ctx.fillText(t,lx,ly); }
+}
+/* 피아노: 건반이 벽 반대쪽(앞)을 향해요 */
+function drawPiano2(ctx,x,y,w,h,c,bs,col){
+  const horiz=(bs===0||bs===2), len=horiz?w:h, dep=horiz?h:w, kd=Math.max(5,dep*0.44);
+  let kx,ky,kw,kh;
+  if(bs===0){kx=x+2;ky=y+h-kd-1.5;kw=w-4;kh=kd;} else if(bs===2){kx=x+2;ky=y+1.5;kw=w-4;kh=kd;}
+  else if(bs===3){kx=x+w-kd-1.5;ky=y+2;kw=kd;kh=h-4;} else {kx=x+1.5;ky=y+2;kw=kd;kh=h-4;}
+  ctx.fillStyle='rgba(255,255,255,.07)'; ctx.fillRect(x+2,y+2,w-4,h-4);
+  ctx.fillStyle='#fbf8f0'; ctx.fillRect(kx,ky,kw,kh);
+  const klen=horiz?kw:kh, n=Math.max(7,Math.min(36,Math.round(klen/(c*0.3)))), u=klen/n;
+  ctx.strokeStyle='#cfc8b8'; ctx.lineWidth=0.8; ctx.beginPath();
+  for(let i=1;i<n;i++){ if(horiz){ ctx.moveTo(kx+i*u,ky); ctx.lineTo(kx+i*u,ky+kh); } else { ctx.moveTo(kx,ky+i*u); ctx.lineTo(kx+kw,ky+i*u); } } ctx.stroke();
+  ctx.fillStyle='#232226';
+  for(let i=0;i<n-1;i++){ if(![0,1,3,4,5].includes(i%7)) continue; const a=(i+1)*u-u*0.3, b=u*0.6;
+    if(horiz){ const yy=(bs===0)?ky:ky+kh*0.4; ctx.fillRect(kx+a,yy,b,kh*0.6); } else { const xx=(bs===3)?kx:kx+kw*0.4; ctx.fillRect(xx,ky+a,kw*0.6,b); } }
+  ctx.strokeStyle='rgba(255,255,255,.35)'; ctx.lineWidth=1; ctx.strokeRect(kx,ky,kw,kh);
 }
 /* 소품 그리기 (식물·머그·쿠션·램프 …) */
 function drawProp2(ctx,f,x,y,w,h,c,o){
@@ -1669,7 +1736,11 @@ function furnBoxes(f){
   const L=S.L,c=L.cell,d=cellsOf(f,c); const wr=f.rot?f.d:f.w, dr=f.rot?f.w:f.d; const cx=(f.x+d.w/2)*c, cy=(f.y+d.h/2)*c; const x0=cx-wr/2,x1=cx+wr/2,y0=cy-dr/2,y1=cy+dr/2; const h=Math.max(2,f.h); const col=fcol(f); const B=[]; const rr=Math.min(wr,dr)/2;
   const bx=(a,b,c0,a1,b1,c1,top,side,deco)=>{ const o={x0:a,y0:b,z0:c0,x1:a1,y1:b1,z1:c1,top:top||shade(side||col,1.1),side:side||col}; if(deco) o.deco=deco; B.push(o); };
   const cyl=(px,py,rx,ry,z0,z1,top,side,rx1,ry1)=>B.push({cyl:1,cx:px,cy:py,rx,ry,rx1,ry1,z0,z1,top:top||shade(side||col,1.1),side:side||col});
-  const g=f.g; const bs=(g==='bed'||g==='sofa'||g==='chair'||g==='lamp'||g==='bean')?backSide(f):0; const bv=[[0,-1],[1,0],[0,1],[-1,0]][bs];
+  const g=f.g; const bs=(g==='bed'||g==='sofa'||g==='chair'||g==='lamp'||g==='bean'||g==='piano')?backSide(f):0; const bv=[[0,-1],[1,0],[0,1],[-1,0]][bs];
+  if(f.round&&g!=='rug'){ const rx=wr/2,ry=dr/2,leg=shade(col,0.6);
+    if(g==='table'||g==='desk'||g==='side'||g==='dresser'){ cyl(cx,cy,rx,ry,h-4,h,shade(col,1.14),col); cyl(cx,cy,Math.max(3,rx*0.12),Math.max(3,ry*0.12),3,h-4,shade(col,0.82),leg); cyl(cx,cy,rx*0.5,ry*0.5,0,3,shade(col,0.82),leg); return B; }
+    if(g==='chair'||g==='sofa'){ cyl(cx,cy,rx*0.9,ry*0.9,0,h*0.45,shade(col,0.9),shade(col,0.8)); cyl(cx,cy,rx,ry,h*0.45,h*0.62,shade(col,1.18),col,rx*0.96,ry*0.96); return B; }
+    cyl(cx,cy,rx,ry,0,h,shade(col,1.14),col,rx*0.98,ry*0.98); return B; }
   if(g==='bed'){ const iron=f.cid==='ironbed'; const fr=iron?'#27272a':'#cdbfa9';
     if(iron){ bx(x0,y0,8,x1,y1,13,fr,fr); for(const [px,py] of [[x0,y0],[x1-3,y0],[x0,y1-3],[x1-3,y1-3]]) bx(px,py,0,px+3,py+3,iron?34:6,fr,fr); } else bx(x0,y0,0,x1,y1,22,shade(fr,1.06),fr);
     bx(x0+2,y0+2,13,x1-2,y1-2,36,'#fbf9f4','#ece7dc');
@@ -1711,7 +1782,17 @@ function furnBoxes(f){
   if(g==='wardrobe'){ bx(x0,y0,0,x1,y1,h,shade(col,1.1),col,'doors'); return B; }
   if(g==='tv'){ bx(x0,y0,0,x1,y1,h,shade(col,1.12),col,'drawers'); bx(cx-wr*0.38,cy-3,h,cx+wr*0.38,cy+3,h+46,'#2a2a2d','#17171a'); return B; }
   if(g==='fridge'){ bx(x0,y0,0,x1,y1,h,shade(col,1.06),col,'doors'); return B; }
-  bx(x0,y0,0,x1,y1,h,null,col); return B;
+  if(g==='piano'){ const horiz=(bs===0||bs===2), kdp=(horiz?dr:wr)*0.42, dk='#2a292e'; let bx0=x0,by0=y0,bx1=x1,by1=y1,kx0=x0,ky0=y0,kx1=x1,ky1=y1;
+    if(bs===0){ by1=y1-kdp; ky0=by1; } else if(bs===2){ by0=y0+kdp; ky1=by0; } else if(bs===3){ bx1=x1-kdp; kx0=bx1; } else { bx0=x0+kdp; kx1=bx0; }
+    const zk=Math.max(8,h*0.58); bx(bx0,by0,0,bx1,by1,h,shade(col,1.35),col);
+    bx(kx0,ky0,zk-3,kx1,ky1,zk,'#fbf8f0','#e9e3d6');
+    const lg=3; for(const [lx,ly] of [[kx0+1,ky0+1],[kx1-1-lg,ky0+1],[kx0+1,ky1-1-lg],[kx1-1-lg,ky1-1-lg]]) bx(lx,ly,0,lx+lg,ly+lg,zk-3,null,dk);
+    const len=horiz?wr:dr, n=Math.max(7,Math.min(20,Math.round(len/8))); const a0=horiz?x0:y0;
+    for(let i=0;i<n-1;i++){ if(![0,1,3,4,5].includes(i%7)) continue; const t=a0+len*(i+1)/n;
+      if(horiz){ const ya=(bs===0)?ky0:ky1-kdp*0.55, yb=(bs===0)?ky0+kdp*0.55:ky1; bx(t-1.3,ya,zk,t+1.3,yb,zk+1.6,'#26262a','#1b1b1e'); }
+      else { const xa=(bs===3)?kx0:kx1-kdp*0.55, xb=(bs===3)?kx0+kdp*0.55:kx1; bx(xa,t-1.3,zk,xb,t+1.3,zk+1.6,'#26262a','#1b1b1e'); } }
+    return B; }
+  bx(x0,y0,0,x1,y1,h,null,col,String(g).indexOf('custom')===0?(h<=100?'drawers':'doors'):undefined); return B;
 }
 function propBoxes(f){
   const c=S.L.cell,d=cellsOf(f,c),cx=(f.x+d.w/2)*c,cy=(f.y+d.h/2)*c,z=hostZ(f),B=[],col=fcol(f),v=variantOf(f);
